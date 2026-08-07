@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TaskFlow - 보드</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="theme.js"></script>
+<script src="api.js"></script>
+</head>
+
+<body class="bg-page dark:bg-canvas text-ink dark:text-fg font-sans antialiased min-h-screen flex flex-col">
+
+<header class="sticky top-0 z-30 bg-white dark:bg-canvas border-b border-line dark:border-edge">
+  <div class="max-w-7xl mx-auto px-4 h-14 flex items-center gap-3">
+    <div class="flex items-center gap-2 shrink-0">
+      <div class="w-7 h-7 rounded-lg bg-ink dark:bg-fg grid place-items-center text-white dark:text-canvas font-extrabold text-sm">T</div>
+      <span class="font-extrabold tracking-tight">TaskFlow</span>
+    </div>
+    <div class="ml-auto flex items-center gap-2" id="themeSlot"></div>
+    <button id="logoutBtn" class="px-3 py-1.5 rounded-lg text-sm font-bold text-red-text dark:text-red-dot hover:bg-page dark:hover:bg-edge transition">로그아웃</button>
+  </div>
+</header>
+
+<main class="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-4 py-4">
+  <form id="createForm" class="flex gap-2 mb-4">
+    <input id="newTitle" type="text" placeholder="새 작업 제목" class="flex-1 h-11 px-3.5 rounded-xl bg-white dark:bg-chip border border-line dark:border-edge text-sm placeholder:text-ink-3 dark:placeholder:text-dim focus:outline-none focus:border-blue-dot focus:ring-2 focus:ring-blue-dot/25 transition">
+    <button type="submit" class="h-11 px-4 rounded-xl bg-ink dark:bg-fg text-white dark:text-canvas text-sm font-bold hover:opacity-90 active:scale-[.99] transition">추가</button>
+  </form>
+  <p id="createErr" class="hidden text-[12px] font-semibold text-red-text dark:text-red-dot mb-3"></p>
+
+  <div id="board" class="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4"></div>
+</main>
+
+<!-- 작업 상세/수정 모달 -->
+<div id="modal" class="hidden fixed inset-0 z-50 grid place-items-center px-4">
+  <div class="absolute inset-0 bg-black/40" data-close></div>
+  <div class="relative w-full max-w-[440px] rounded-2xl bg-white dark:bg-surface border border-line dark:border-edge p-5">
+    <div class="flex items-start gap-2 mb-4">
+      <h2 class="text-base font-extrabold">작업 수정</h2>
+      <button data-close class="ml-auto w-7 h-7 grid place-items-center rounded-lg text-ink-3 hover:bg-page dark:hover:bg-edge">✕</button>
+    </div>
+    <div class="space-y-3">
+      <div>
+        <label class="block text-xs font-bold mb-1.5">제목</label>
+        <input id="editTitle" class="w-full h-11 px-3.5 rounded-xl bg-page dark:bg-chip border border-line dark:border-edge text-sm focus:outline-none focus:border-blue-dot transition">
+      </div>
+      <div>
+        <label class="block text-xs font-bold mb-1.5">설명</label>
+        <textarea id="editDescription" rows="3" class="w-full px-3.5 py-2.5 rounded-xl bg-page dark:bg-chip border border-line dark:border-edge text-sm focus:outline-none focus:border-blue-dot transition"></textarea>
+      </div>
+    </div>
+    <div class="flex gap-2 mt-4">
+      <button data-close class="flex-1 h-11 rounded-xl bg-white dark:bg-chip border border-line dark:border-edge text-sm font-bold">취소</button>
+      <button id="saveBtn" class="flex-1 h-11 rounded-xl bg-ink dark:bg-fg text-white dark:text-canvas text-sm font-bold">저장</button>
+      <button id="deleteBtn" class="h-11 px-4 rounded-xl bg-red-dot text-white text-sm font-bold">삭제</button>
+    </div>
+  </div>
+</div>
+
+<!-- 삭제 확인 -->
+<div id="confirm" class="hidden fixed inset-0 z-50 grid place-items-center px-4">
+  <div class="absolute inset-0 bg-black/40" data-close></div>
+  <div class="relative w-full max-w-[360px] rounded-2xl bg-white dark:bg-surface border border-line dark:border-edge border-l-[6px] border-l-red-dot p-5">
+    <h2 class="text-sm font-extrabold text-red-text dark:text-red-dot">작업을 삭제할까요</h2>
+    <p class="text-[12px] text-ink-2 dark:text-dim mt-1">되돌릴 수 없습니다</p>
+    <div class="flex gap-2 mt-4">
+      <button data-close class="flex-1 h-11 rounded-xl bg-white dark:bg-chip border border-line dark:border-edge text-sm font-bold">취소</button>
+      <button id="confirmDeleteBtn" class="flex-1 h-11 rounded-xl bg-red-dot text-white text-sm font-bold">삭제</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  document.getElementById("themeSlot").innerHTML = window.THEME_BTN;
+  window.initTheme();
+
+  const $ = (id) => document.getElementById(id);
+  const board = $("board");
+
+  const COLUMNS = [
+    { key: "todo", label: "TODO", theme: "blue" },
+    { key: "in-progress", label: "DOING", theme: "orange" },
+    { key: "done", label: "DONE", theme: "green" },
+  ];
+  const NEXT_STATUS = { todo: "in-progress", "in-progress": "done", done: "todo" };
+
+  let tasks = [];
+  let editingId = null;
+  let deletingId = null;
+
+  async function loadTasks() {
+    try {
+      tasks = await window.api.get("/tasks");
+      render();
+    } catch (err) {
+      if (err.status === 401) {
+        window.location.href = "/login.html";
+        return;
+      }
+      throw err;
+    }
+  }
+
+  function card(task) {
+    const theme = COLUMNS.find((c) => c.key === task.status)?.theme ?? "blue";
+    return `
+      <article draggable="true" data-id="${task.id}"
+        class="js-card select-none cursor-grab rounded-xl bg-white dark:bg-surface border border-line dark:border-edge
+               ${window.STRIPE[theme]} px-3.5 py-3 shadow-sm hover:shadow-md transition-all">
+        <h3 class="text-[14px] font-bold leading-snug">${escapeHtml(task.title)}</h3>
+        <div class="mt-2 flex items-center gap-2">
+          <button data-edit="${task.id}" class="text-[11px] font-bold text-ink-2 dark:text-dim hover:underline">수정</button>
+          <button data-advance="${task.id}" class="ml-auto text-[11px] font-bold ${window.LABEL[theme]} hover:underline">다음 상태로 →</button>
+        </div>
+      </article>`;
+  }
+
+  function escapeHtml(str) {
+    const div = document.createElement("div");
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  function render() {
+    board.innerHTML = COLUMNS.map((col) => {
+      const list = tasks.filter((t) => t.status === col.key);
+      const inner = list.length
+        ? list.map(card).join("")
+        : `<div class="grid place-items-center py-10 text-center">
+             <p class="text-xs font-semibold text-ink-3 dark:text-dim">작업 없음</p>
+           </div>`;
+      return `
+        <section class="rounded-2xl p-3 bg-black/[.03] dark:bg-white/[.02] border border-line dark:border-edge"
+                 data-column="${col.key}">
+          <header class="flex items-center gap-2 pb-3">
+            <span class="px-2.5 py-1 rounded-md text-[11px] font-extrabold tracking-wide bg-white dark:bg-chip border border-line dark:border-edge ${window.LABEL[col.theme]}">${col.label}</span>
+            <span class="text-xs font-bold text-ink-3 dark:text-dim">${list.length}</span>
+          </header>
+          <div class="space-y-2 min-h-[8rem]">${inner}</div>
+        </section>`;
+    }).join("");
+
+    board.querySelectorAll("[data-edit]").forEach((btn) => {
+      btn.onclick = () => openEditModal(btn.dataset.edit);
+    });
+    board.querySelectorAll("[data-advance]").forEach((btn) => {
+      btn.onclick = () => advanceStatus(btn.dataset.advance);
+    });
+
+    board.querySelectorAll(".js-card").forEach((el) => {
+      el.addEventListener("dragstart", (e) => {
+        e.dataTransfer.setData("text/plain", el.dataset.id);
+      });
+    });
+    board.querySelectorAll("[data-column]").forEach((section) => {
+      section.addEventListener("dragover", (e) => e.preventDefault());
+      section.addEventListener("drop", (e) => {
+        e.preventDefault();
+        const id = e.dataTransfer.getData("text/plain");
+        const status = section.dataset.column;
+        changeStatus(id, status);
+      });
+    });
+  }
+
+  async function advanceStatus(id) {
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return;
+    await changeStatus(id, NEXT_STATUS[task.status]);
+  }
+
+  async function changeStatus(id, status) {
+    const updated = await window.api.patch(`/tasks/${id}/status`, { status });
+    tasks = tasks.map((t) => (t.id === id ? updated : t));
+    render();
+  }
+
+  $("createForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const title = $("newTitle").value.trim();
+    $("createErr").classList.add("hidden");
+    if (!title) {
+      $("createErr").textContent = "제목을 입력해 주세요";
+      $("createErr").classList.remove("hidden");
+      return;
+    }
+    const created = await window.api.post("/tasks", { title });
+    tasks = [created, ...tasks];
+    $("newTitle").value = "";
+    render();
+  });
+
+  function openEditModal(id) {
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return;
+    editingId = id;
+    $("editTitle").value = task.title;
+    $("editDescription").value = task.description ?? "";
+    $("modal").classList.remove("hidden");
+  }
+
+  $("saveBtn").onclick = async () => {
+    if (!editingId) return;
+    const updated = await window.api.patch(`/tasks/${editingId}`, {
+      title: $("editTitle").value.trim(),
+      description: $("editDescription").value,
+    });
+    tasks = tasks.map((t) => (t.id === editingId ? updated : t));
+    hideAll();
+    render();
+  };
+
+  $("deleteBtn").onclick = () => {
+    deletingId = editingId;
+    hideAll();
+    $("confirm").classList.remove("hidden");
+  };
+
+  $("confirmDeleteBtn").onclick = async () => {
+    if (!deletingId) return;
+    await window.api.delete(`/tasks/${deletingId}`);
+    tasks = tasks.filter((t) => t.id !== deletingId);
+    deletingId = null;
+    hideAll();
+    render();
+  };
+
+  function hideAll() {
+    ["modal", "confirm"].forEach((id) => $(id).classList.add("hidden"));
+  }
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-close]")) hideAll();
+  });
+
+  $("logoutBtn").onclick = async () => {
+    await window.api.post("/auth/logout");
+    window.location.href = "/login.html";
+  };
+
+  loadTasks();
+</script>
+</body>
+</html>

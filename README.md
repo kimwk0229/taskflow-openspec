@@ -64,3 +64,14 @@ Node.js + TypeScript + Express + Prisma(PostgreSQL) 기반 REST API입니다.
 ### 테스트
 
 `npm test`로 실행하며, `.env`의 `DATABASE_URL`이 가리키는 PostgreSQL 데이터베이스가 필요합니다(테스트가 각 케이스 전에 `User`/`Task` 테이블을 비웁니다).
+
+## 프론트엔드 (MVP 핵심)
+
+별도 빌드 도구 없는 정적 HTML/CSS/JS이며, 백엔드 Express 앱이 `public/`을 같은 오리진에서 서빙합니다(쿠키 기반 세션이 그대로 동작).
+
+- `http://localhost:3000/login.html` — 로그인 / 회원가입
+- `http://localhost:3000/board.html` — 작업 보드 (todo / in-progress / done). 인증되지 않은 상태로 접근하면 자동으로 로그인 화면으로 이동합니다.
+
+보드 화면에서 작업 생성, 드래그 또는 "다음 상태로" 버튼을 통한 상태 변경, 제목/설명 수정, 삭제, 로그아웃을 수행할 수 있습니다.
+
+`publish/`의 팀 선택·채팅 화면은 대응하는 백엔드 기능이 없어 이번 프론트엔드 구현 범위에서 제외했습니다.
