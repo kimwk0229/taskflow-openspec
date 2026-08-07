@@ -1,6 +1,6 @@
 # TaskFlow
 
-TaskFlow 프로젝트 저장소입니다. 현재는 기획 문서와 퍼블리싱(디자인) 산출물만 있는 초기 단계이며, 애플리케이션 코드는 아직 작성되지 않았습니다.
+TaskFlow 프로젝트 저장소입니다. 기획 문서와 퍼블리싱(디자인) 산출물에 더해, MVP 핵심 백엔드(사용자 인증 + 작업 관리 API)가 포함되어 있습니다.
 
 ## 디렉토리 구조
 
@@ -32,3 +32,35 @@ TaskFlow 프로젝트 저장소입니다. 현재는 기획 문서와 퍼블리�
 - `/opsx:archive` — 완료된 변경 사항 보관
 
 자세한 내용은 `CLAUDE.md`를 참고하세요.
+
+## 백엔드 (MVP 핵심)
+
+Node.js + TypeScript + Express + Prisma(PostgreSQL) 기반 REST API입니다.
+
+### 설정
+
+1. 의존성 설치: `npm install`
+2. `.env.example`을 `.env`로 복사하고 `DATABASE_URL`, `JWT_SECRET` 값을 채웁니다.
+3. Prisma 클라이언트 생성 및 마이그레이션: `npm run prisma:generate && npm run prisma:migrate`
+4. 개발 서버 실행: `npm run dev`
+
+서버가 뜨면 `http://localhost:3000/docs`에서 Swagger UI로 API 문서를 확인할 수 있습니다.
+
+### 엔드포인트
+
+| Method | Path | 설명 |
+| --- | --- | --- |
+| POST | `/auth/register` | 회원가입 (세션 쿠키 발급) |
+| POST | `/auth/login` | 로그인 (세션 쿠키 발급) |
+| POST | `/auth/logout` | 로그아웃 (세션 쿠키 무효화) |
+| GET | `/tasks` | 내 작업 목록 조회 (`?status=` 필터 지원) |
+| POST | `/tasks` | 작업 생성 |
+| PATCH | `/tasks/:id` | 작업 제목/설명 수정 |
+| PATCH | `/tasks/:id/status` | 작업 상태 전환 (`todo` / `in-progress` / `done`) |
+| DELETE | `/tasks/:id` | 작업 삭제 |
+
+인증이 필요한 요청은 로그인/회원가입 시 발급되는 `taskflow_session` HTTP-only 쿠키를 사용합니다.
+
+### 테스트
+
+`npm test`로 실행하며, `.env`의 `DATABASE_URL`이 가리키는 PostgreSQL 데이터베이스가 필요합니다(테스트가 각 케이스 전에 `User`/`Task` 테이블을 비웁니다).
